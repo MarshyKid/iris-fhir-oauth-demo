@@ -53,17 +53,11 @@ The flow is:
 
 ## Software
 
-* Python 3.11+
+* Python 3.9+
 * InterSystems IRIS for Health
 * Auth0 Account
 
 ## Python Dependencies
-
-```bash
-pip install -r requirements.txt
-```
-
-or
 
 ```bash
 uv sync
@@ -77,21 +71,6 @@ pip install python-certifi-win32
 
 This helps Python trust locally installed certificates.
 
----
-
-# Project Structure
-
-```text
-.
-├── app.py
-├── auth.py
-├── fhir_client.py
-├── requirements.txt
-├── .env.example
-├── certs/
-│   └── intersystems.crt
-└── screenshots/
-```
 
 ---
 
@@ -113,12 +92,6 @@ Choose:
 ```text
 Regular Web Application
 ```
-
----
-
-## Screenshot
-
-[INSERT SCREENSHOT - CREATE AUTH0 APPLICATION]
 
 ---
 
@@ -146,12 +119,6 @@ http://localhost:3000
 
 ---
 
-## Screenshot
-
-[INSERT SCREENSHOT - AUTH0 APPLICATION SETTINGS]
-
----
-
 # Step 3 - Create a Test User
 
 Navigate to:
@@ -168,17 +135,11 @@ Example:
 
 ```text
 Email:
-patient@example.com
+oauthUser@example.com
 
 Password:
 Password123!
 ```
-
----
-
-## Screenshot
-
-[INSERT SCREENSHOT - AUTH0 USER CREATION]
 
 ---
 
@@ -202,7 +163,7 @@ APP_SECRET_KEY=change-me
 Start the application:
 
 ```bash
-python app.py
+python start.py
 ```
 
 Open:
@@ -214,12 +175,6 @@ http://localhost:3000
 You should be redirected to Auth0.
 
 After login you should return to your application.
-
----
-
-## Screenshot
-
-[INSERT SCREENSHOT - SUCCESSFUL LOGIN]
 
 ---
 
@@ -241,24 +196,6 @@ Example:
 https://dev-abc123.us.auth0.com/
 ```
 
-## JWKS Endpoint
-
-```text
-https://YOUR_DOMAIN/.well-known/jwks.json
-```
-
-Example:
-
-```text
-https://dev-abc123.us.auth0.com/.well-known/jwks.json
-```
-
----
-
-## Screenshot
-
-[INSERT SCREENSHOT - IRIS OAUTH CONFIGURATION]
-
 ---
 
 # Step 7 - Create an Auth0 API
@@ -278,14 +215,8 @@ Name:
 IRIS FHIR
 
 Identifier:
-https://iris-fhir-demo
+https://localhost:8443/csp/healthshare/demo/fhir/r4
 ```
-
----
-
-## Screenshot
-
-[INSERT SCREENSHOT - AUTH0 API CREATION]
 
 ---
 
@@ -296,54 +227,35 @@ Inside the API, add permissions.
 Example:
 
 ```text
+user/*.*
 patient/Patient.r
 patient/Observation.r
 ```
 
-These allow read access to:
-
-* Patient
-* Observation
-
-resources.
-
----
-
-## Screenshot
-
-[INSERT SCREENSHOT - API PERMISSIONS]
+These allow read & write access to all FHIR resources.
+- user/\*.\*: read & write access to all FHIR resources
+- patient/Patient.r: read access to Patient resource tied to patiend id
+- patient/Observation.r: read access to Observation resource tied to patient id
 
 ---
 
 # Step 9 - Request the Correct Audience
 
-Modify the Auth0 configuration.
+Modify the Auth0 configuration to add scope & audience.
 
 Example:
 
 ```python
-oauth.register(
-    "auth0",
-    ...
-    client_kwargs={
-        "scope":
-            "openid profile "
-            "patient/Patient.r "
-            "patient/Observation.r"
-    },
-    server_metadata_url=
-        f"https://{AUTH0_DOMAIN}/.well-known/openid-configuration",
-)
-```
+def auth0():
 
-Add audience:
-
-```python
-return oauth.auth0.authorize_redirect(
-    request,
-    redirect_uri,
-    audience="https://iris-fhir-demo"
-)
+    return ServerClient(
+        ...
+        authorization_params={
+            "scope": "openid profile email user/*.*",
+            "audience": "https://your-fhir-base-url"
+        },
+        ...
+    )
 ```
 
 ---
@@ -353,13 +265,7 @@ return oauth.auth0.authorize_redirect(
 After login:
 
 ```python
-token = oauth.auth0.authorize_access_token(request)
-```
-
-Retrieve:
-
-```python
-access_token = token["access_token"]
+access_token =  await auth0().get_access_token(store_options={"request": request})
 ```
 
 ---
@@ -372,13 +278,14 @@ Example request:
 import requests
 
 headers = {
-    "Authorization": f"Bearer {access_token}"
+    "Authorization": f"Bearer {access_token}",
+    "Accept": "application/fhir+json"
 }
 
 response = requests.get(
-    "https://localhost:8443/csp/healthshare/demo/fhir/r4/Patient",
+    "https://localhost:8443/csp/healthshare/demo/fhir/r4/Patient/2",
     headers=headers,
-    verify="certs/intersystems.crt"
+    verify="intersystems.crt"
 )
 
 print(response.json())
@@ -414,12 +321,6 @@ Example:
 
 ---
 
-## Screenshot
-
-[INSERT SCREENSHOT - USER METADATA]
-
----
-
 # Step 14 - Create an Auth0 Action
 
 Navigate to:
@@ -437,25 +338,14 @@ Example:
 ```javascript
 exports.onExecutePostLogin = async (event, api) => {
 
-  const patient =
+  const patientRef =
     event.user.user_metadata?.patient;
 
-  if (patient) {
-    api.accessToken.setCustomClaim(
-      "patient",
-      patient
-    );
-  }
+    api.accessToken.setCustomClaim("patient", patientRef);
 };
 ```
 
 Deploy the Action.
-
----
-
-## Screenshot
-
-[INSERT SCREENSHOT - AUTH0 ACTION CODE]
 
 ---
 
@@ -479,18 +369,12 @@ Apply
 
 ---
 
-## Screenshot
-
-[INSERT SCREENSHOT - ACTION FLOW]
-
----
-
 # Step 16 - Verify JWT Claims
 
 Install:
 
 ```bash
-pip install python-jose
+uv pip install python-jose
 ```
 
 or
@@ -517,7 +401,7 @@ Example output:
 {
   "patient": "2",
   "scope":
-    "patient/Patient.r patient/Observation.r"
+    "user/*.*"
 }
 ```
 
@@ -529,9 +413,9 @@ Retrieve Patient 2:
 
 ```python
 requests.get(
-    f"{FHIR_BASE}/Patient/2",
+    f"{FHIR_BASE_URL}/Patient/2",
     headers=headers,
-    verify="certs/intersystems.crt"
+    verify="intersystems.crt"
 )
 ```
 
@@ -547,9 +431,9 @@ Retrieve Patient 3:
 
 ```python
 requests.get(
-    f"{FHIR_BASE}/Patient/3",
+    f"{FHIR_BASE_URL}/Patient/3",
     headers=headers,
-    verify="certs/intersystems.crt"
+    verify="intersystems.crt"
 )
 ```
 
@@ -572,13 +456,13 @@ This demonstrates that the token contains patient context and the FHIR server en
 Install:
 
 ```bash
-pip install python-certifi-win32
+uv pip install python-certifi-win32
 ```
 
 or explicitly specify:
 
 ```python
-verify="certs/intersystems.crt"
+verify="intersystems.crt"
 ```
 
 ---
@@ -617,6 +501,7 @@ Verify:
 Verify:
 
 ```text
+user/*.*
 patient/Patient.r
 patient/Observation.r
 ```
@@ -642,15 +527,3 @@ Do not commit:
 * Production Certificates
 * Real Patient Data
 * Internal URLs
-
-Use `.env.example` instead of committing a real `.env`.
-
----
-
-# References
-
-* Auth0 Documentation
-* SMART on FHIR Specification
-* InterSystems IRIS for Health Documentation
-* OAuth 2.0 Authorization Framework
-* OpenID Connect Core Specification
